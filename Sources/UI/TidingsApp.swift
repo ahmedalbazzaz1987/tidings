@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         Shortcuts.install()
+        Preferences.shared.applyAppearance()
         MailWebView.prewarm()
         Task { @MainActor in
             MailStore.shared.start()

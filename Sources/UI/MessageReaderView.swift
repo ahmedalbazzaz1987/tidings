@@ -18,11 +18,19 @@ struct DetailContainer: View {
                 MultiSelectionView(list: selected)
             } else {
                 VStack(spacing: 14) {
+                    if prefs.artStyle != .classic {
+                        BannerArt(style: prefs.artStyle, theme: prefs.theme)
+                            .frame(width: 260, height: 120)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+                            .padding(.bottom, 6)
+                    } else {
                     ZStack {
                         Circle().fill(prefs.theme.softGradient).frame(width: 110, height: 110)
                         Image(systemName: "envelope.open.fill")
                             .font(.system(size: 44, weight: .medium))
                             .foregroundStyle(prefs.theme.gradient)
+                    }
                     }
                     Text("No Message Selected")
                         .font(.title3.weight(.semibold))
@@ -93,8 +101,18 @@ struct MessageReaderView: View {
 
     var body: some View {
         let theme = prefs.theme
+        let art = prefs.artStyle
         VStack(spacing: 0) {
-            header(theme)
+            ZStack(alignment: .top) {
+                if art != .classic {
+                    BannerArt(style: art, theme: theme)
+                        .frame(height: 160)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                }
+                header(theme)
+                    .padding(.top, art != .classic ? 80 : 0)
+            }
             if let report, !report.isClean, !warningDismissed {
                 SecurityBanner(report: report,
                                onSafe: { withAnimation { warningDismissed = true } },

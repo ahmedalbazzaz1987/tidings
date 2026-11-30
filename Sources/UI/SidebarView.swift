@@ -55,6 +55,9 @@ struct SidebarView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
+        .background(alignment: .bottom) {
+            SidebarArt(style: prefs.artStyle, theme: prefs.theme)
+        }
         .clearsToolbar()
         .onChange(of: store.selection) { item in
             if case .folder(let a, let p) = item { store.syncFolder(a, p) }

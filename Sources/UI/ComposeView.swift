@@ -304,7 +304,6 @@ enum ComposeWindow {
             .environmentObject(MailStore.shared)
             .environmentObject(Preferences.shared)
             .environmentObject(BillRadar.shared)
-            .preferredColorScheme(Preferences.shared.colorScheme)
             .tint(Preferences.shared.theme.accent)
         window.contentViewController = NSHostingController(rootView: view)
         window.setContentSize(NSSize(width: 760, height: 640))
@@ -372,7 +371,6 @@ enum ReaderWindow {
             .environmentObject(MailStore.shared)
             .environmentObject(Preferences.shared)
             .environmentObject(BillRadar.shared)
-            .preferredColorScheme(Preferences.shared.colorScheme)
             .frame(minWidth: 600, minHeight: 500)
         show(title: m.subject.isEmpty ? "(No Subject)" : m.subject, root: AnyView(view), size: NSSize(width: 820, height: 760))
     }

@@ -7,15 +7,15 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }
             AccountsSettings().tabItem { Label("Accounts", systemImage: "at") }
             TemplatesSettings().tabItem { Label("Templates", systemImage: "text.badge.plus") }
             PrivacySettings().tabItem { Label("Privacy", systemImage: "hand.raised") }
             AdvancedSettings().tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }
             UpdatesSettings().tabItem { Label("Updates", systemImage: "arrow.triangle.2.circlepath") }
         }
-        .frame(width: 660, height: 560)
+        .frame(width: 700, height: 620)
         .tint(prefs.theme.accent)
-        .preferredColorScheme(prefs.colorScheme)
     }
 }
 
@@ -24,18 +24,52 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            Section("Theme") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+            Toggle("Show quick actions when hovering over a message", isOn: $prefs.showHoverActions)
+            Toggle("Mark messages as read when opened", isOn: $prefs.markReadOnOpen)
+            Toggle("Show notifications for new mail", isOn: $prefs.notificationsEnabled)
+                .onChange(of: prefs.notificationsEnabled) { on in if on { Notifier.requestAuthorization() } }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct AppearanceSettings: View {
+    @EnvironmentObject var prefs: Preferences
+
+    var body: some View {
+        Form {
+            Section {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 14) {
+                    ForEach(ArtStyle.allCases) { style in
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { prefs.applyStyle(style) }
+                        } label: {
+                            StyleTile(style: style, theme: prefs.artStyle == style ? prefs.theme : style.suggestedTheme,
+                                      selected: prefs.artStyle == style)
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(style.title) — \(style.subtitle)")
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Style")
+            } footer: {
+                Text("Choosing a style also picks matching colours. You can change the colours below.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Colours") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
                     ForEach(AppTheme.allCases) { t in
                         Button { prefs.themeRaw = t.rawValue } label: {
                             VStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill(t.gradient)
-                                    .frame(height: 38)
+                                    .frame(height: 34)
                                     .overlay {
                                         if prefs.theme == t {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 16, weight: .bold))
+                                                .font(.system(size: 15, weight: .bold))
                                                 .foregroundStyle(.white)
                                         }
                                     }
@@ -49,27 +83,26 @@ private struct GeneralSettings: View {
                 }
                 .padding(.vertical, 4)
             }
-            Picker("Appearance", selection: $prefs.appearance) {
-                Text("System").tag("system")
-                Text("Light").tag("light")
-                Text("Dark").tag("dark")
+            Section("Layout") {
+                Picker("Appearance", selection: Binding(get: { prefs.appearance },
+                                                        set: { prefs.appearance = $0; prefs.darkSetByStyle = false; prefs.applyAppearance() })) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .pickerStyle(.segmented)
+                Picker("List density", selection: $prefs.density) {
+                    Text("Comfortable").tag("comfortable")
+                    Text("Compact").tag("compact")
+                }
+                .pickerStyle(.segmented)
+                Picker("Preview lines", selection: $prefs.previewLines) {
+                    Text("None").tag(0)
+                    Text("1 line").tag(1)
+                    Text("2 lines").tag(2)
+                    Text("3 lines").tag(3)
+                }
             }
-            .pickerStyle(.segmented)
-            Picker("List density", selection: $prefs.density) {
-                Text("Comfortable").tag("comfortable")
-                Text("Compact").tag("compact")
-            }
-            .pickerStyle(.segmented)
-            Picker("Preview lines", selection: $prefs.previewLines) {
-                Text("None").tag(0)
-                Text("1 line").tag(1)
-                Text("2 lines").tag(2)
-                Text("3 lines").tag(3)
-            }
-            Toggle("Show quick actions when hovering over a message", isOn: $prefs.showHoverActions)
-            Toggle("Mark messages as read when opened", isOn: $prefs.markReadOnOpen)
-            Toggle("Show notifications for new mail", isOn: $prefs.notificationsEnabled)
-                .onChange(of: prefs.notificationsEnabled) { on in if on { Notifier.requestAuthorization() } }
         }
         .formStyle(.grouped)
     }

@@ -30,7 +30,7 @@ struct MainView: View {
             }
         }
         .tint(prefs.theme.accent)
-        .preferredColorScheme(prefs.colorScheme)
+        .onChange(of: prefs.appearance) { _ in prefs.applyAppearance() }
         .sheet(isPresented: $store.showAddAccount) { AddAccountView() }
         .overlay(alignment: .bottom) { ToastView() }
     }

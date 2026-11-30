@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AppKit
 
 /// User preferences (non-secret) plus the account list, templates and folder cache.
 final class Preferences: ObservableObject {
@@ -14,6 +15,9 @@ final class Preferences: ObservableObject {
     @AppStorage("appearance") var appearance = "system"   // system | light | dark
     @AppStorage("density") var density = "comfortable"    // comfortable | compact
     @AppStorage("theme") var themeRaw = "aurora"
+    @AppStorage("artStyle") var artStyleRaw = "classic"
+    /// Set when choosing a style switched the app to dark mode, so it can be undone.
+    @AppStorage("darkSetByStyle") var darkSetByStyle = false
     @AppStorage("showHoverActions") var showHoverActions = true
     @AppStorage("trustedSenders") var trustedSendersRaw = ""  // newline-separated, remote images allowed
 
@@ -23,6 +27,30 @@ final class Preferences: ObservableObject {
     }
 
     var theme: AppTheme { AppTheme(rawValue: themeRaw) ?? .aurora }
+    var artStyle: ArtStyle { ArtStyle(rawValue: artStyleRaw) ?? .classic }
+
+    /// Picks a style together with its matching colours.
+    @MainActor func applyStyle(_ style: ArtStyle) {
+        artStyleRaw = style.rawValue
+        themeRaw = style.suggestedTheme.rawValue
+        if style.prefersDark {
+            if appearance != "dark" { appearance = "dark"; darkSetByStyle = true }
+        } else if darkSetByStyle {
+            appearance = "system"
+            darkSetByStyle = false
+        }
+        applyAppearance()
+    }
+
+    /// Applies Light / Dark / System to the whole app. Done through NSApp.appearance
+    /// because SwiftUI's preferredColorScheme(nil) doesn't switch back from dark reliably.
+    @MainActor func applyAppearance() {
+        switch appearance {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
 
     var colorScheme: ColorScheme? {
         switch appearance {
