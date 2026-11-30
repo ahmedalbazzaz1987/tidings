@@ -4,6 +4,9 @@ import Foundation
 final class AccountSession {
     private(set) var account: Account
     private let client: IMAPClient
+    /// A second connection used only to download message bodies, so opening a message
+    /// never waits behind a long sync running on the main connection.
+    private let fetcher: IMAPClient
     private var idleTask: Task<Void, Never>?
     private let db = MailDatabase.shared
     private var cachedTokens: OAuthTokens?
@@ -14,6 +17,7 @@ final class AccountSession {
     init(account: Account) {
         self.account = account
         client = IMAPClient(host: account.servers.imapHost, port: account.servers.imapPort, security: account.servers.imapSecurity)
+        fetcher = IMAPClient(host: account.servers.imapHost, port: account.servers.imapPort, security: account.servers.imapSecurity)
     }
 
     func update(account: Account) { self.account = account }
@@ -47,13 +51,17 @@ final class AccountSession {
 
     /// Runs an operation, reconnecting once if the connection dropped.
     private func withClient<T>(_ body: (IMAPClient) async throws -> T) async throws -> T {
-        if !client.isConnected { try await client.connect(auth: try await credentials()) }
+        try await using(client, body)
+    }
+
+    private func using<T>(_ c: IMAPClient, _ body: (IMAPClient) async throws -> T) async throws -> T {
+        if !c.isConnected { try await c.connect(auth: try await credentials()) }
         do {
-            return try await body(client)
+            return try await body(c)
         } catch MailError.connectionClosed, MailError.timeout {
-            await client.disconnect()
-            try await client.connect(auth: try await credentials())
-            return try await body(client)
+            await c.disconnect()
+            try await c.connect(auth: try await credentials())
+            return try await body(c)
         }
     }
 
@@ -171,7 +179,7 @@ final class AccountSession {
 
     func rawMessage(folder: String, uid: UInt32) async throws -> Data {
         if let d = db.body(account: account.id, folder: folder, uid: uid) { return d }
-        let data = try await withClient { try await $0.fetchMessage(in: folder, uid: uid) }
+        let data = try await using(fetcher) { try await $0.fetchMessage(in: folder, uid: uid) }
         db.saveBody(data, account: account.id, folder: folder, uid: uid)
         return data
     }
@@ -238,8 +246,18 @@ final class AccountSession {
         idleTask = nil
     }
 
+    /// Downloads bodies of recent messages ahead of time so they open instantly.
+    func prefetch(folder: String, uids: [UInt32]) async {
+        for uid in uids {
+            if Task.isCancelled { return }
+            if db.hasBody(account: account.id, folder: folder, uid: uid) { continue }
+            _ = try? await rawMessage(folder: folder, uid: uid)
+        }
+    }
+
     func shutdown() async {
         stopIdle()
         await client.disconnect()
+        await fetcher.disconnect()
     }
 }

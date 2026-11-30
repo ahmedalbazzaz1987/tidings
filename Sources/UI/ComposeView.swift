@@ -216,7 +216,10 @@ private struct AddressField: View {
     private func updateSuggestions() {
         let token = currentToken
         guard token.count >= 2, !token.contains("<") else { suggestions = []; return }
+        let typed = token.lowercased()
+        let already = Set(text.lowercased().components(separatedBy: CharacterSet(charactersIn: ",;<> ")).filter { $0.contains("@") })
         suggestions = MailDatabase.shared.contacts(matching: token)
+            .filter { $0.email.lowercased() != typed && !already.contains($0.email.lowercased()) }
     }
 
     private func accept(_ a: MailAddress) {

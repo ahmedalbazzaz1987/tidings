@@ -111,13 +111,26 @@ struct MailWebView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> WKWebView {
+    static func makeConfiguration() -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        config.suppressesIncrementalRendering = true
-        let web = WKWebView(frame: .zero, configuration: config)
+        return config
+    }
+
+    /// Starting WebKit's helper processes takes a moment the first time; doing it at
+    /// launch means the first message you open appears immediately.
+    private static var warmup: WKWebView?
+    @MainActor static func prewarm() {
+        guard warmup == nil else { return }
+        let v = WKWebView(frame: NSRect(x: 0, y: 0, width: 10, height: 10), configuration: makeConfiguration())
+        v.loadHTMLString("<html><body></body></html>", baseURL: nil)
+        warmup = v
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let web = WKWebView(frame: .zero, configuration: MailWebView.makeConfiguration())
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.setValue(false, forKey: "drawsBackground")

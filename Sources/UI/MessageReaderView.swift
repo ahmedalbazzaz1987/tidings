@@ -179,14 +179,19 @@ struct MessageReaderView: View {
             }
             HStack(alignment: .center, spacing: 12) {
                 Avatar(address: summary.from, size: 44)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(summary.from.displayName).font(.system(size: 14, weight: .semibold))
-                        if !summary.from.name.isEmpty {
-                            Text(summary.from.email).font(.callout).foregroundStyle(.secondary)
-                        }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.from.displayName)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+                    if !summary.from.name.isEmpty {
+                        Text(summary.from.email)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
                     }
-                    .textSelection(.enabled)
                     Button {
                         withAnimation(.easeInOut(duration: 0.15)) { showDetails.toggle() }
                     } label: {
@@ -199,7 +204,8 @@ struct MessageReaderView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Spacer()
+                .layoutPriority(1)
+                Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(summary.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                         .font(.system(size: 12, weight: .semibold))
@@ -221,38 +227,10 @@ struct MessageReaderView: View {
                 }
                 .padding(.leading, 56)
             }
-            HStack(spacing: 8) {
-                Button { ComposeWindow.open(.reply(summary, all: false)) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left.fill") }
-                    .buttonStyle(GradientButtonStyle(theme: theme))
-                Button { ComposeWindow.open(.reply(summary, all: true)) } label: { Label("Reply All", systemImage: "arrowshape.turn.up.left.2") }
-                    .buttonStyle(PillButtonStyle(theme: theme))
-                Button { ComposeWindow.open(.forward(summary)) } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
-                    .buttonStyle(PillButtonStyle(theme: theme))
-                Spacer()
-                if let unsub = parsed?.listUnsubscribe, let url = MailHTML.unsubscribeURL(unsub) {
-                    Button { NSWorkspace.shared.open(url) } label: { Label("Unsubscribe", systemImage: "hand.wave") }
-                        .buttonStyle(PillButtonStyle(theme: theme))
-                        .help("Opens the sender’s unsubscribe page in your browser")
-                }
-                Menu {
-                    SnoozeMenu(list: [summary])
-                    MoveMenu(list: [summary])
-                    Divider()
-                    Button("Mark as Unread") { store.setRead([summary], read: false) }
-                    Button("Move to Junk") { store.markJunk([summary]) }
-                    Button("Open in New Window") { ReaderWindow.open(summary) }
-                    Divider()
-                    Button("View Source") { ReaderWindow.openSource(summary) }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(width: 30, height: 26)
-                        .background(Circle().fill(theme.accent.opacity(0.12)))
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("More actions")
+            // Full labels when there is room, icons only in a narrow window.
+            ViewThatFits(in: .horizontal) {
+                actionRow(theme, compact: false)
+                actionRow(theme, compact: true)
             }
         }
         .padding(18)
@@ -264,6 +242,51 @@ struct MessageReaderView: View {
         .padding(14)
     }
 
+    @ViewBuilder
+    private func actionRow(_ theme: AppTheme, compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button { ComposeWindow.open(.reply(summary, all: false)) } label: { actionLabel("Reply", "arrowshape.turn.up.left.fill", compact) }
+                .buttonStyle(GradientButtonStyle(theme: theme))
+                .help("Reply (⌘R)")
+            Button { ComposeWindow.open(.reply(summary, all: true)) } label: { actionLabel("Reply All", "arrowshape.turn.up.left.2", compact) }
+                .buttonStyle(PillButtonStyle(theme: theme))
+                .help("Reply All (⇧⌘R)")
+            Button { ComposeWindow.open(.forward(summary)) } label: { actionLabel("Forward", "arrowshape.turn.up.right", compact) }
+                .buttonStyle(PillButtonStyle(theme: theme))
+                .help("Forward (⇧⌘F)")
+            Spacer(minLength: 4)
+            if let unsub = parsed?.listUnsubscribe, let url = MailHTML.unsubscribeURL(unsub) {
+                Button { NSWorkspace.shared.open(url) } label: { actionLabel("Unsubscribe", "hand.wave", compact) }
+                    .buttonStyle(PillButtonStyle(theme: theme))
+                    .help("Opens the sender’s unsubscribe page in your browser")
+            }
+            Menu {
+                SnoozeMenu(list: [summary])
+                MoveMenu(list: [summary])
+                Divider()
+                Button("Mark as Unread") { store.setRead([summary], read: false) }
+                Button("Move to Junk") { store.markJunk([summary]) }
+                Button("Open in New Window") { ReaderWindow.open(summary) }
+                Divider()
+                Button("View Source") { ReaderWindow.openSource(summary) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 30, height: 26)
+                    .background(Circle().fill(theme.accent.opacity(0.12)))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More actions")
+        }
+    }
+
+    @ViewBuilder
+    private func actionLabel(_ title: String, _ symbol: String, _ compact: Bool) -> some View {
+        if compact { Image(systemName: symbol) } else { Label(title, systemImage: symbol) }
+    }
+
     private var recipientLine: String {
         let to = parsed?.to ?? summary.to
         if to.isEmpty { return "undisclosed recipients" }
@@ -271,27 +294,37 @@ struct MessageReaderView: View {
     }
 
     private func privacyBanner(_ theme: AppTheme) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "shield.lefthalf.filled")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(theme.gradient)
-            Text("Remote images blocked — the sender can’t see that you opened this.")
-                .font(.callout)
-            Spacer()
-            Button("Load Once") { allowRemoteOnce = true }
-                .buttonStyle(PillButtonStyle(theme: theme))
-            Button("Always for Sender") {
-                var t = prefs.trustedSenders
-                t.insert(summary.from.email.lowercased())
-                prefs.trustedSenders = t
-            }
-            .buttonStyle(PillButtonStyle(theme: theme))
+        ViewThatFits(in: .horizontal) {
+            privacyContent(theme, text: "Remote images blocked — the sender can’t see that you opened this.", short: false)
+            privacyContent(theme, text: "Remote images blocked.", short: true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.softGradient))
         .padding(.horizontal, 14)
         .padding(.bottom, 10)
+    }
+
+    private func privacyContent(_ theme: AppTheme, text: String, short: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "shield.lefthalf.filled")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.gradient)
+            Text(text)
+                .font(.callout)
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 6)
+            Button(short ? "Load" : "Load Once") { allowRemoteOnce = true }
+                .buttonStyle(PillButtonStyle(theme: theme))
+            Button(short ? "Always" : "Always for Sender") {
+                var t = prefs.trustedSenders
+                t.insert(summary.from.email.lowercased())
+                prefs.trustedSenders = t
+            }
+            .buttonStyle(PillButtonStyle(theme: theme))
+            .help("Always load images from \(summary.from.email)")
+        }
     }
 }
 

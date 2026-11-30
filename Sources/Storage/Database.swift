@@ -185,7 +185,7 @@ final class MailDatabase {
             date: Date(timeIntervalSince1970: sqlite3_column_double(st, 9)),
             flags: MessageFlags(rawValue: Int(sqlite3_column_int64(st, 10))),
             size: Int(sqlite3_column_int64(st, 11)),
-            snippet: text(st, 12),
+            snippet: ParsedMessage.makeSnippet(text(st, 12)),
             hasAttachments: sqlite3_column_int64(st, 13) != 0,
             inReplyTo: { let s = text(st, 14); return s.isEmpty ? nil : s }(),
             references: text(st, 15).split(separator: " ").map(String.init),
@@ -326,6 +326,11 @@ final class MailDatabase {
     }
 
     // MARK: Bodies (AES-GCM encrypted at rest)
+
+    func hasBody(account: UUID, folder: String, uid: UInt32) -> Bool {
+        !query("SELECT 1 FROM bodies WHERE account=? AND folder=? AND uid=?",
+               [.text(account.uuidString), .text(folder), .int(Int64(uid))], row: { _ in true }).isEmpty
+    }
 
     func body(account: UUID, folder: String, uid: UInt32) -> Data? {
         guard let sealed = query("SELECT data FROM bodies WHERE account=? AND folder=? AND uid=?",

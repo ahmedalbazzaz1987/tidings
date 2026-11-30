@@ -48,6 +48,7 @@ struct TidingsApp: App {
                 Button("Get New Mail    ⇧⌘N") { Shortcuts.perform(.getMail) }
             }
             TextFormattingCommands()
+            MainWindowCommands()
         }
 
         Settings {
@@ -55,6 +56,26 @@ struct TidingsApp: App {
                 .environmentObject(store)
                 .environmentObject(prefs)
                 .environmentObject(updater)
+        }
+    }
+}
+
+/// Window ▸ "Tidings" brings the main window back after it was closed while
+/// other windows (a message being written, say) stayed open.
+struct MainWindowCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(before: .windowList) {
+            Button("Tidings Main Window") {
+                if let w = NSApp.windows.first(where: { ($0.identifier?.rawValue ?? "").hasPrefix("main") && $0.isVisible }) {
+                    w.makeKeyAndOrderFront(nil)
+                } else {
+                    openWindow(id: "main")
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            Divider()
         }
     }
 }
@@ -141,12 +162,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         Shortcuts.install()
+        MailWebView.prewarm()
         Task { @MainActor in
             MailStore.shared.start()
-            if Preferences.shared.autoCheckUpdates {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                Updater.shared.check(userInitiated: false)
-            }
+            Updater.shared.announceIfUpdated()
+            Updater.shared.startAutomaticChecks()
         }
     }
 

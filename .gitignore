@@ -3,3 +3,5 @@ build.log
 sync.tgz
 .DS_Store
 *.xcuserstate
+sync-in.zip
+*.zip

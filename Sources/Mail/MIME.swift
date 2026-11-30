@@ -611,9 +611,11 @@ struct ParsedMessage {
     }
 
     static func makeSnippet(_ s: String) -> String {
-        let lines = s.components(separatedBy: .newlines).filter { !$0.hasPrefix(">") }
+        let lines = HTMLText.decodeEntities(s).components(separatedBy: .newlines).filter { !$0.hasPrefix(">") }
         let joined = lines.joined(separator: " ")
-        let collapsed = joined.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\u{00A0}" }).joined(separator: " ")
+        let invisible: Set<Character> = ["\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}", "\u{034F}", "\u{00AD}"]
+        let visible = String(joined.filter { !invisible.contains($0) })
+        let collapsed = visible.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\u{00A0}" }).joined(separator: " ")
         return String(collapsed.prefix(220))
     }
 }
@@ -626,12 +628,48 @@ enum HTMLText {
         }
         s = s.replacingOccurrences(of: "<br\\s*/?>|</p>|</div>|</tr>|</li>|</h[1-6]>", with: "\n", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        let entities = ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&zwnj;": "", "&#8203;": ""]
-        for (k, v) in entities { s = s.replacingOccurrences(of: k, with: v, options: .caseInsensitive) }
-        s = s.replacingOccurrences(of: "&#(\\d+);", with: " ", options: .regularExpression)
+        s = decodeEntities(s)
         s = s.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
         s = s.replacingOccurrences(of: "\\n\\s*\\n+", with: "\n\n", options: .regularExpression)
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Decodes HTML entities (&amp; &zwnj; &#8217; &#x2019; …). Many senders put them
+    /// in plain-text parts too, so previews would otherwise show raw codes.
+    static func decodeEntities(_ input: String) -> String {
+        guard input.contains("&") else { return input }
+        let named: [String: String] = [
+            "nbsp": " ", "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "zwnj": "", "zwj": "",
+            "shy": "", "rsquo": "\u{2019}", "lsquo": "\u{2018}", "rdquo": "\u{201D}", "ldquo": "\u{201C}",
+            "ndash": "\u{2013}", "mdash": "\u{2014}", "hellip": "\u{2026}", "copy": "\u{00A9}", "reg": "\u{00AE}",
+            "trade": "\u{2122}", "euro": "\u{20AC}", "pound": "\u{00A3}", "bull": "\u{2022}", "middot": "\u{00B7}",
+            "eacute": "\u{00E9}", "egrave": "\u{00E8}", "agrave": "\u{00E0}", "ccedil": "\u{00E7}", "ensp": " ", "emsp": " ", "thinsp": " ",
+        ]
+        var out = ""
+        out.reserveCapacity(input.count)
+        var i = input.startIndex
+        while i < input.endIndex {
+            let c = input[i]
+            if c == "&", let semi = input[i...].prefix(12).firstIndex(of: ";") {
+                let body = String(input[input.index(after: i)..<semi])
+                var replacement: String?
+                if body.hasPrefix("#x") || body.hasPrefix("#X") {
+                    if let v = UInt32(body.dropFirst(2), radix: 16), let u = Unicode.Scalar(v) { replacement = String(Character(u)) }
+                } else if body.hasPrefix("#") {
+                    if let v = UInt32(body.dropFirst()), let u = Unicode.Scalar(v) { replacement = String(Character(u)) }
+                } else if let n = named[body.lowercased()] {
+                    replacement = n
+                }
+                if let replacement {
+                    out += replacement
+                    i = input.index(after: semi)
+                    continue
+                }
+            }
+            out.append(c)
+            i = input.index(after: i)
+        }
+        return out
     }
 
     static func escape(_ s: String) -> String {

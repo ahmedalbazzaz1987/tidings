@@ -209,8 +209,50 @@ struct SidebarRow: View {
 private struct SidebarFooter: View {
     @EnvironmentObject var store: MailStore
     @EnvironmentObject var prefs: Preferences
+    @EnvironmentObject var updater: Updater
 
     var body: some View {
+        VStack(spacing: 0) {
+            updateBanner
+            statusRow
+        }
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var updateBanner: some View {
+        switch updater.state {
+        case .available(let v, _, _):
+            Button { updater.installAvailable() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 15))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Update available").font(.system(size: 12, weight: .semibold))
+                        Text("Install Tidings \(v)").font(.system(size: 11)).opacity(0.85)
+                    }
+                    Spacer()
+                }
+                .foregroundStyle(.white)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(prefs.theme.gradient))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+        case .downloading, .installing:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(updater.state.message).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+        default:
+            EmptyView()
+        }
+    }
+
+    private var statusRow: some View {
         HStack(spacing: 8) {
             if !store.syncing.isEmpty {
                 ProgressView().controlSize(.small)
@@ -236,6 +278,5 @@ private struct SidebarFooter: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.bar)
     }
 }

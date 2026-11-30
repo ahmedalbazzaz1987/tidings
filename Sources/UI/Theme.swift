@@ -78,6 +78,8 @@ struct GradientButtonStyle: ButtonStyle {
     var theme: AppTheme
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .lineLimit(1)
+            .fixedSize()
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
@@ -94,6 +96,8 @@ struct PillButtonStyle: ButtonStyle {
     var theme: AppTheme
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .lineLimit(1)
+            .fixedSize()
             .font(.system(size: 12.5, weight: .medium))
             .foregroundStyle(theme.accent)
             .padding(.horizontal, 12)

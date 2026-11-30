@@ -27,11 +27,13 @@ final class BillRadar: ObservableObject {
         let message: MessageSummary
         let info: BillInfo
         let markedPaid: Bool
+        /// A newer bill from the same sender arrived, so this one was almost certainly settled.
+        var superseded: Bool = false
 
         var vendor: String { message.from.displayName }
 
         var status: Status {
-            if markedPaid || info.kind == .paid { return .paid }
+            if markedPaid || superseded || info.kind == .paid { return .paid }
             guard let due = info.dueDate else { return info.kind == .scheduled ? .scheduled : .noDate }
             let today = Calendar.current.startOfDay(for: Date())
             if due < today { return info.kind == .scheduled ? .paid : .overdue }
@@ -131,6 +133,18 @@ final class BillRadar: ObservableObject {
                     && (p.info.amount.map { abs($0 - amt) < 0.01 } ?? false)
             }
             return settled ? Bill(message: b.message, info: b.info, markedPaid: true) : b
+        }
+        // An older unpaid bill is replaced by a newer bill or autopay notice from the same sender.
+        result = result.map { b in
+            guard b.status != .paid else { return b }
+            let newer = result.contains { o in
+                o.id != b.id && o.info.kind != .paid
+                    && o.message.from.email.lowercased() == b.message.from.email.lowercased()
+                    && o.message.date > b.message.date.addingTimeInterval(86_400)
+            }
+            var copy = b
+            copy.superseded = newer
+            return copy
         }
         result.sort {
             if $0.status != $1.status { return $0.status < $1.status }

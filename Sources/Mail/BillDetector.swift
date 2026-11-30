@@ -32,18 +32,29 @@ enum BillDetector {
     ]
     /// Mail that mentions bills but isn't one.
     static let excludePhrases = ["unsubscribe from bill", "% off", "save up to", "webinar", "newsletter"]
+    /// Account paperwork that mentions payments but asks for nothing (subject only).
+    static let paperworkPhrases = ["agreement", "confirmation letter", "welcome to", "terms of", "terms and conditions",
+                                   "privacy policy", "verify your", "password", "security alert", "sign-in", "sign in"]
 
     static func kind(subject: String, text: String) -> BillInfo.Kind? {
         let s = subject.lowercased()
         let t = text.lowercased().prefix(2500)
         if excludePhrases.contains(where: { s.contains($0) }) { return nil }
+        if paperworkPhrases.contains(where: { s.contains($0) }) { return nil }
         // The subject is the strongest signal; fall back to the body.
+        var found: BillInfo.Kind?
         for source in [String(s), String(t)] {
-            if paidPhrases.contains(where: { source.contains($0) }) { return .paid }
-            if scheduledPhrases.contains(where: { source.contains($0) }) { return .scheduled }
-            if duePhrases.contains(where: { source.contains($0) }) { return .due }
+            if paidPhrases.contains(where: { source.contains($0) }) { found = .paid }
+            else if scheduledPhrases.contains(where: { source.contains($0) }) { found = .scheduled }
+            else if duePhrases.contains(where: { source.contains($0) }) { found = .due }
+            if found != nil { break }
         }
-        return nil
+        // "Your bill is ready … it will be charged automatically" is an autopay bill, not one to pay by hand.
+        if found == .due, scheduledPhrases.contains(where: { t.contains($0) }) || t.contains("will be charged to your")
+            || t.contains("will be withdrawn from") || t.contains("will be debited") {
+            found = .scheduled
+        }
+        return found
     }
 
     // MARK: Amount
@@ -111,6 +122,7 @@ enum BillDetector {
         let due = kind == .paid ? nil : dueDate(in: full, received: received)
         // A "due" email with neither an amount nor a date is too vague to be useful.
         if kind == .due && amt == nil && due == nil { return nil }
+        if kind == .scheduled && amt == nil && due == nil { return nil }
         return BillInfo(kind: kind, amount: amt?.0, amountText: amt?.1, dueDate: due)
     }
 }

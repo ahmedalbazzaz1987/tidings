@@ -358,6 +358,10 @@ private struct UpdatesSettings: View {
                 LabeledContent("Installed version", value: Updater.currentVersion)
                 LabeledContent("Source", value: "github.com/\(Updater.repository)")
                 Toggle("Check for updates automatically", isOn: $prefs.autoCheckUpdates)
+                    .onChange(of: prefs.autoCheckUpdates) { _ in updater.startAutomaticChecks() }
+                if let when = updater.lastChecked {
+                    LabeledContent("Last checked", value: when.formatted(date: .abbreviated, time: .shortened))
+                }
                 HStack {
                     Button("Check Now") { updater.check(userInitiated: true) }
                         .disabled(updater.state.isBusy)

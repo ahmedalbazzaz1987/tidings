@@ -60,7 +60,7 @@ struct BillsView: View {
         return HStack(spacing: 10) {
             SummaryTile(title: "To pay", value: total.sum > 0 ? Self.money(total.sum) : "—",
                         caption: "\(total.count) open bill\(total.count == 1 ? "" : "s")", colors: prefs.theme.colors)
-            SummaryTile(title: "Overdue", value: "\(overdue)", caption: overdue == 0 ? "All good" : "Check these first",
+            SummaryTile(title: "Overdue", value: "\(overdue)", caption: overdue == 0 ? "All good" : "Check these",
                         colors: overdue > 0 ? [Color(hex: 0xFB7185), Color(hex: 0xE11D48)] : [Color(hex: 0x4ADE80), Color(hex: 0x16A34A)])
             SummaryTile(title: "Autopay", value: "\(autopay)", caption: "scheduled",
                         colors: [Color(hex: 0xA78BFA), Color(hex: 0x7C3AED)])
@@ -180,7 +180,11 @@ struct DueChip: View {
         case .upcoming: return ("Due \(dueText ?? "")", Color(hex: 0x2563EB), "calendar")
         case .scheduled: return (dueText.map { "Autopay \($0)" } ?? "Autopay scheduled", Color(hex: 0x7C3AED), "arrow.triangle.2.circlepath")
         case .noDate: return ("No due date found", Color.secondary, "questionmark.circle")
-        case .paid: return (bill.markedPaid ? "Marked as paid" : "Paid", Color(hex: 0x16A34A), "checkmark.circle.fill")
+        case .paid:
+            if bill.superseded && !bill.markedPaid && bill.info.kind != .paid {
+                return ("Replaced by a newer bill", Color(hex: 0x16A34A), "checkmark.circle")
+            }
+            return (bill.markedPaid ? "Marked as paid" : "Paid", Color(hex: 0x16A34A), "checkmark.circle.fill")
         }
     }
 }

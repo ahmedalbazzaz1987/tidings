@@ -182,7 +182,10 @@ final class MailStore: ObservableObject {
 
     /// Refreshes the folder list (optionally), the inbox and the currently open folder.
     func refresh(accountID: UUID, includeFolders: Bool = false) {
-        guard let session = sessions[accountID], !syncing.contains(accountID) else { return }
+        guard let session = sessions[accountID] else { return }
+        // A refresh requested while one is running (e.g. new mail pushed mid-sync)
+        // runs again right after, instead of being dropped.
+        if syncing.contains(accountID) { pendingRefresh.insert(accountID); return }
         syncing.insert(accountID)
         let openFolder: String? = {
             if case .folder(let a, let p) = selection, a == accountID { return p }
@@ -206,6 +209,24 @@ final class MailStore: ObservableObject {
             recountUnread(accountID)
             reloadList()
             if syncing.isEmpty { BillRadar.shared.refresh() }
+            prefetchRecent(accountID)
+            if pendingRefresh.remove(accountID) != nil { refresh(accountID: accountID) }
+        }
+    }
+
+    private var pendingRefresh: Set<UUID> = []
+    private var prefetchTasks: [UUID: Task<Void, Never>] = [:]
+
+    /// Downloads the newest inbox messages in the background so they open instantly.
+    private func prefetchRecent(_ accountID: UUID) {
+        guard let session = sessions[accountID], prefetchTasks[accountID] == nil else { return }
+        let inbox = inboxPath(accountID)
+        let uids = db.messages(account: accountID, folder: inbox, limit: 20)
+            .filter { $0.size < 2_000_000 }
+            .map(\.uid)
+        prefetchTasks[accountID] = Task.detached(priority: .utility) { [weak self] in
+            await session.prefetch(folder: inbox, uids: uids)
+            await MainActor.run { self?.prefetchTasks[accountID] = nil }
         }
     }
 
@@ -444,7 +465,9 @@ final class MailStore: ObservableObject {
     }
 
     func delete(_ list: [MessageSummary]) {
+        guard !list.isEmpty else { return }
         removeFromList(list)
+        toast = list.count == 1 ? "Moved to Trash" : "Moved \(list.count) messages to Trash"
         for (a, p, uids) in group(list) {
             let trash = folder(a, role: .trash)
             Task {
