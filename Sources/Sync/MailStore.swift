@@ -3,7 +3,21 @@ import SwiftUI
 import AppKit
 import UserNotifications
 
+/// A message the user opened, remembered for Home ▸ Recently opened.
+struct RecentMessage: Codable, Identifiable, Hashable {
+    let id: String
+    let accountID: UUID
+    let folder: String
+    let uid: UInt32
+    let subject: String
+    let fromName: String
+    let fromEmail: String
+    let opened: Date
+}
+
 enum SidebarItem: Hashable {
+    case today
+    case calendar
     case allInboxes
     case flagged
     case snoozed
@@ -43,6 +57,9 @@ final class MailStore: ObservableObject {
     @Published private(set) var serverResults: [MessageSummary]?
     @Published private(set) var isSearchingServer = false
     @Published var showAddAccount = false
+    @Published var showPalette = false
+    /// Messages opened lately, newest first (shown on Home).
+    @Published private(set) var recentlyOpened: [RecentMessage] = Preferences.load([RecentMessage].self, from: "recent.json") ?? []
 
     private var sessions: [UUID: AccountSession] = [:]
     private let db = MailDatabase.shared
@@ -160,6 +177,8 @@ final class MailStore: ObservableObject {
     var selectionTitle: String {
         switch selection {
         case .allInboxes, .none: return "All Inboxes"
+        case .today: return "Home"
+        case .calendar: return "Calendar"
         case .flagged: return "Starred"
         case .snoozed: return "Snoozed"
         case .bills: return "Bills"
@@ -168,6 +187,47 @@ final class MailStore: ObservableObject {
             let name = f?.displayName ?? "Folder"
             return accounts.count > 1 ? "\(name) — \(account(a)?.displayName ?? "")" : name
         }
+    }
+
+    /// Inbox messages from every account received in the last `days` days (newest first).
+    func recentInbox(days: Int, limit: Int = 2000) -> [MessageSummary] {
+        let since = Date().addingTimeInterval(-Double(days) * 86_400)
+        let valid = Set(accounts.map(\.id))
+        return db.messages(in: accounts.map { ($0.id, inboxPath($0.id)) }, limit: limit)
+            .filter { $0.date >= since && valid.contains($0.accountID) }
+    }
+
+    func noteOpened(_ m: MessageSummary) {
+        var list = recentlyOpened.filter { $0.id != m.id }
+        list.insert(RecentMessage(id: m.id, accountID: m.accountID, folder: m.folderPath, uid: m.uid,
+                                  subject: m.subject, fromName: m.from.displayName, fromEmail: m.from.email, opened: Date()), at: 0)
+        recentlyOpened = Array(list.prefix(12))
+        Preferences.save(recentlyOpened, to: "recent.json")
+    }
+
+    func clearRecentlyOpened() {
+        recentlyOpened = []
+        Preferences.save(recentlyOpened, to: "recent.json")
+    }
+
+    /// Opens a message from the "Recently opened" list.
+    func reveal(_ r: RecentMessage) {
+        if let m = db.messages(account: r.accountID, folder: r.folder, limit: 5000).first(where: { $0.uid == r.uid }) {
+            reveal(m)
+        } else {
+            toast = "That message is no longer in this mailbox"
+        }
+    }
+
+    /// Shows a message in its mailbox and selects it.
+    func reveal(_ m: MessageSummary) {
+        if m.folderPath == inboxPath(m.accountID) {
+            selection = .allInboxes
+        } else {
+            selection = .folder(m.accountID, m.folderPath)
+        }
+        if !messages.contains(where: { $0.id == m.id }) { messages.insert(m, at: 0) }
+        selectedIDs = [m.id]
     }
 
     var totalInboxUnread: Int {
@@ -319,6 +379,8 @@ final class MailStore: ObservableObject {
             switch selection {
             case .allInboxes, .none:
                 list = db.messages(in: accounts.map { ($0.id, inboxPath($0.id)) }, limit: 3000)
+            case .today, .calendar:
+                list = []
             case .flagged:
                 list = db.flagged()
             case .snoozed:
@@ -601,6 +663,8 @@ enum Notifier {
     }
 
     static func post(title: String, subtitle: String = "", body: String, id: String) {
+        // Focus (Home ▸ Focus card) holds new-mail banners until it ends.
+        guard Date().timeIntervalSince1970 >= UserDefaults.standard.double(forKey: "focusUntil") else { return }
         let c = UNMutableNotificationContent()
         c.title = title
         c.subtitle = subtitle

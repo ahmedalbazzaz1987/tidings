@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject var prefs: Preferences
@@ -35,27 +36,39 @@ private struct GeneralSettings: View {
 
 private struct AppearanceSettings: View {
     @EnvironmentObject var prefs: Preferences
+    @ViewState private var photoStamp = Date()
 
     var body: some View {
         Form {
             Section {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 14) {
-                    ForEach(ArtStyle.allCases) { style in
+                    ForEach(BackdropOption.all) { option in
                         Button {
-                            withAnimation(.easeInOut(duration: 0.2)) { prefs.applyStyle(style) }
+                            withAnimation(.easeInOut(duration: 0.25)) { prefs.backdrop = option.id }
                         } label: {
-                            StyleTile(style: style, theme: prefs.artStyle == style ? prefs.theme : style.suggestedTheme,
-                                      selected: prefs.artStyle == style)
+                            BackdropTile(id: option.id, title: option.title, selected: prefs.backdrop == option.id)
                         }
                         .buttonStyle(.plain)
-                        .help("\(style.title) — \(style.subtitle)")
                     }
+                    Button { choosePhoto() } label: {
+                        BackdropTile(id: "photo", title: "Your Photo…", selected: prefs.backdrop == "photo")
+                            .id(photoStamp)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Use a picture from your Mac as the background")
                 }
                 .padding(.vertical, 4)
+                if prefs.backdrop == "photo" {
+                    HStack {
+                        Text("Blur")
+                        Slider(value: $prefs.photoBlur, in: 0...40)
+                    }
+                }
+                Toggle("Frosted glass panels", isOn: $prefs.glassPanels)
             } header: {
-                Text("Style")
+                Text("Background")
             } footer: {
-                Text("Choosing a style also picks matching colours. You can change the colours below.")
+                Text("The background shows around and through the panels. Turn off frosted glass for solid panels.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Colours") {
@@ -105,6 +118,60 @@ private struct AppearanceSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func choosePhoto() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a picture for the Tidings background"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let dest = BackdropOption.photoURL
+        try? FileManager.default.removeItem(at: dest)
+        do {
+            try FileManager.default.copyItem(at: url, to: dest)
+            prefs.backdrop = "photo"
+            photoStamp = Date()
+        } catch {
+            NSSound.beep()
+        }
+    }
+}
+
+/// A small preview of a background.
+private struct BackdropTile: View {
+    @EnvironmentObject var prefs: Preferences
+    let id: String
+    let title: String
+    let selected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ZStack {
+                BackdropView(id: id, theme: prefs.theme, dimInDark: false)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .frame(width: 34, height: 30)
+                    .offset(x: -40)
+                if id == "photo" && !FileManager.default.fileExists(atPath: BackdropOption.photoURL.path) {
+                    Image(systemName: "photo.badge.plus").font(.system(size: 18)).foregroundStyle(.white)
+                }
+            }
+            .frame(height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white, prefs.theme.accent)
+                        .padding(5)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(selected ? prefs.theme.accent : Color.primary.opacity(0.08), lineWidth: selected ? 2.5 : 1))
+            Text(title).font(.caption.weight(.semibold)).lineLimit(1)
+        }
+        .contentShape(Rectangle())
     }
 }
 

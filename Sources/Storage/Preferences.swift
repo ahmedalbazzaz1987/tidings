@@ -16,6 +16,15 @@ final class Preferences: ObservableObject {
     @AppStorage("density") var density = "comfortable"    // comfortable | compact
     @AppStorage("theme") var themeRaw = "aurora"
     @AppStorage("artStyle") var artStyleRaw = "classic"
+    /// Window background behind the floating panels (see BackdropView).
+    @AppStorage("backdrop") var backdrop = "alpine"
+    /// Frosted, see-through panels (true) or solid ones (false).
+    @AppStorage("glassPanels") var glassPanels = true
+    @AppStorage("photoBlur") var photoBlur = 0.0
+    @AppStorage("designVersion") var designVersion = 0
+    /// Home ▸ Focus: new-mail banners are held until this time (seconds since 1970).
+    @AppStorage("focusUntil") var focusUntil = 0.0
+    @AppStorage("quickNote") var quickNote = ""
     /// Set when choosing a style switched the app to dark mode, so it can be undone.
     @AppStorage("darkSetByStyle") var darkSetByStyle = false
     @AppStorage("showHoverActions") var showHoverActions = true
@@ -28,6 +37,14 @@ final class Preferences: ObservableObject {
 
     var theme: AppTheme { AppTheme(rawValue: themeRaw) ?? .aurora }
     var artStyle: ArtStyle { ArtStyle(rawValue: artStyleRaw) ?? .classic }
+
+    /// One-time switch to the 1.4 look (Alpine Glass, Crimson accent).
+    func migrateDesign() {
+        guard designVersion < 3 else { return }
+        backdrop = "alpine"
+        themeRaw = AppTheme.crimson.rawValue
+        designVersion = 3
+    }
 
     /// Picks a style together with its matching colours.
     @MainActor func applyStyle(_ style: ArtStyle) {

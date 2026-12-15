@@ -13,6 +13,21 @@ struct BillsView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+        HStack(spacing: 8) {
+            SidebarRevealButton()
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Bills").font(.system(size: 20, weight: .bold))
+                Text(radar.scanning ? "SCANNING…" : "\(radar.attentionCount) NEED ATTENTION")
+                    .font(DS.mono(10.5)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            ToolButton(symbol: "arrow.clockwise", help: "Scan Again") { radar.refresh(fetchBodies: true) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+        .background(WindowDragArea())
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 summary
@@ -46,10 +61,7 @@ struct BillsView: View {
             .background(PersistentScroller())
         }
         .scrollIndicators(.visible)
-        .clearsToolbar()
-        .background(ZStack { Color(nsColor: .controlBackgroundColor); prefs.theme.softGradient.opacity(0.35) })
-        .navigationTitle("Bills")
-        .navigationSubtitle(radar.scanning ? "Scanning…" : "\(radar.attentionCount) need attention")
+        }
         .onAppear { radar.refresh(fetchBodies: true) }
     }
 

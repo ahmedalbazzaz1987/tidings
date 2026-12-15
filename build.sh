@@ -100,6 +100,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCalendarsUsageDescription</key><string>Tidings shows your calendar events next to bills and snoozed mail. Nothing leaves your Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Tidings shows your calendar events next to bills and snoozed mail. Nothing leaves your Mac.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Ahmed Albazzaz</string>
   <key>CFBundleURLTypes</key>

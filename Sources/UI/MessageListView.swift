@@ -33,13 +33,13 @@ struct MessageListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FilterBar()
+            ListHeader(subtitle: subtitle)
             if store.messages.isEmpty {
                 EmptyListView()
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 4, pinnedViews: [.sectionHeaders]) {
+                        LazyVStack(alignment: .leading, spacing: 4) {
                             ForEach(sections, id: \.0) { section in
                                 Section {
                                     ForEach(section.1) { m in
@@ -60,7 +60,7 @@ struct MessageListView: View {
                             }
                             footer
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 10)
                         .padding(.bottom, 12)
                         .background(PersistentScroller())
                     }
@@ -72,10 +72,6 @@ struct MessageListView: View {
                 }
             }
         }
-        .clearsToolbar()
-        .background(listBackground)
-        .navigationTitle(store.selectionTitle)
-        .navigationSubtitle(subtitle)
         .overlay(alignment: .top) {
             if store.isSearchingServer {
                 ProgressView("Searching server…")
@@ -83,15 +79,8 @@ struct MessageListView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 52)
+                    .padding(.top, 118)
             }
-        }
-    }
-
-    private var listBackground: some View {
-        ZStack {
-            Color(nsColor: .controlBackgroundColor)
-            prefs.theme.softGradient.opacity(0.35)
         }
     }
 
@@ -115,8 +104,8 @@ struct MessageListView: View {
 
     private var subtitle: String {
         let unread = store.messages.filter(\.isUnread).count
-        if !store.searchText.isEmpty { return "\(store.messages.count) results — press Return to search the server" }
-        return unread > 0 ? "\(unread) unread" : "\(store.messages.count) messages"
+        if !store.searchText.isEmpty { return "\(store.messages.count) RESULTS · RETURN SEARCHES THE SERVER" }
+        return unread > 0 ? "\(unread) UNREAD · \(store.messages.count) TOTAL" : "\(store.messages.count) MESSAGES"
     }
 
     // MARK: Selection
@@ -211,49 +200,68 @@ final class ListKeyMonitor: ObservableObject {
 
 private struct SectionHeader: View {
     let title: String
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        Text(title.uppercased())
-            .font(.system(size: 11, weight: .bold))
-            .tracking(0.8)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial)
+        HStack {
+            MonoLabel(text: title)
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
     }
 }
 
-private struct FilterBar: View {
+/// Title, search and filters above the list.
+private struct ListHeader: View {
     @EnvironmentObject var store: MailStore
-    @EnvironmentObject var prefs: Preferences
+    @Environment(\.colorScheme) private var scheme
+    let subtitle: String
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(ListFilter.allCases) { f in
-                    let on = store.filter == f
-                    Button {
-                        withAnimation(.easeOut(duration: 0.15)) { store.filter = f }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: f.chipSymbol).font(.system(size: 11, weight: .semibold))
-                            Text(f.rawValue).font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(on ? Color.white : Color.primary.opacity(0.75))
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background {
-                            if on { Capsule().fill(prefs.theme.gradient) }
-                            else { Capsule().fill(Color.primary.opacity(0.06)) }
-                        }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                SidebarRevealButton()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(store.selectionTitle)
+                        .font(.system(size: 20, weight: .bold))
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(DS.mono(10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                ToolButton(symbol: "arrow.clockwise", help: "Get New Mail (⇧⌘N)") { store.refreshAll() }
+                ToolButton(symbol: "square.and.pencil", help: "New Message (⌘N)") { ComposeWindow.open(.new) }
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                TextField("Search mail", text: $store.searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .onSubmit { store.searchOnServer() }
+                if !store.searchText.isEmpty {
+                    Button { store.searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DS.border(scheme)))
+
+            PillPicker(items: ListFilter.allCases.map { ($0, $0.rawValue) }, selection: $store.filter)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+        .background(WindowDragArea())
     }
 }
 
@@ -302,13 +310,14 @@ struct MessageRow: View {
     let selected: Bool
     let showAccount: Bool
     @ViewState private var hovering = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let compact = prefs.density == "compact"
         let theme = prefs.theme
         HStack(alignment: .top, spacing: 11) {
             if !compact {
-                Avatar(address: message.from, size: 38)
+                Monogram(address: message.from, size: 38)
                     .padding(.top, 1)
             }
 
@@ -328,7 +337,7 @@ struct MessageRow: View {
                         Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color(hex: 0xF59E0B))
                     }
                     Text(MessageRow.shortDate(message.date))
-                        .font(.system(size: 11.5, weight: message.isUnread ? .semibold : .regular))
+                        .font(DS.mono(10.5, message.isUnread ? .semibold : .regular))
                         .foregroundStyle(message.isUnread ? theme.accent : Color.secondary)
                 }
                 Text(message.subject.isEmpty ? "(No Subject)" : message.subject)
@@ -351,7 +360,8 @@ struct MessageRow: View {
         .background(background(theme))
         .overlay(alignment: .leading) {
             if message.isUnread && !compact {
-                Capsule().fill(theme.gradient).frame(width: 3.5).padding(.vertical, 12).padding(.leading, 2)
+                Circle().fill(theme.accent).frame(width: 6, height: 6).padding(.leading, 3).padding(.top, 2)
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -367,9 +377,11 @@ struct MessageRow: View {
     @ViewBuilder
     private var chips: some View {
         let snoozed = (message.snoozeUntil ?? .distantPast) > Date()
-        if showAccount || message.hasAttachments || snoozed || message.risk > 0 {
+        let tag = SmartTags.tag(for: message, dark: scheme == .dark)
+        if showAccount || message.hasAttachments || snoozed || message.risk > 0 || tag != nil {
             HStack(spacing: 6) {
-                if message.risk > 0 {
+                if let tag { SmartTag(text: tag.0, color: tag.1) }
+                if message.risk == 1 {
                     Chip(text: message.risk >= 2 ? "Suspicious" : "Caution", symbol: "exclamationmark.shield.fill",
                          color: message.risk >= 2 ? Color(hex: 0xE11D48) : Color(hex: 0xEA580C))
                 }
@@ -389,12 +401,13 @@ struct MessageRow: View {
 
     @ViewBuilder
     private func background(_ theme: AppTheme) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         if selected {
-            shape.fill(LinearGradient(colors: theme.colors.map { $0.opacity(0.22) }, startPoint: .leading, endPoint: .trailing))
-                .overlay(shape.strokeBorder(theme.accent.opacity(0.45), lineWidth: 1))
+            shape.fill(DS.selected(scheme))
+                .overlay(shape.strokeBorder(DS.cardEdge(scheme), lineWidth: 1))
+                .shadow(color: scheme == .dark ? .clear : Color(hex: 0x28405A).opacity(0.12), radius: 8, y: 4)
         } else if hovering {
-            shape.fill(Color.primary.opacity(0.05))
+            shape.fill(DS.hover(scheme))
         } else {
             shape.fill(Color.clear)
         }
@@ -599,5 +612,22 @@ private struct SnoozePickerView: View {
         }
         .padding(18)
         .onExitCommand { onDone(nil) }
+    }
+}
+
+/// Picks the one label worth showing on a message row.
+@MainActor
+enum SmartTags {
+    static func tag(for m: MessageSummary, dark: Bool) -> (String, Color)? {
+        func c(_ light: UInt32, _ darkHex: UInt32) -> Color { Color(hex: dark ? darkHex : light) }
+        if m.risk >= 2 { return ("SUSPICIOUS", c(0xB42318, 0xFCA5A5)) }
+        if BillRadar.shared.bill(for: m.id) != nil { return ("BILL", c(0x8A5A06, 0xFCD34D)) }
+        let text = (m.subject + " " + m.snippet).lowercased()
+        let sale = ["% off", " sale", "sale ", "deal", "discount", "coupon", "promo", "ends tonight", "ends at midnight", "free shipping", "limited time", "black friday", "cyber monday"]
+        if sale.contains(where: { text.contains($0) }) { return ("SALE", c(0xB4123C, 0xFDA4AF)) }
+        let update = ["release", "update", "version", "changelog", "what’s new", "what's new"]
+        if update.contains(where: { m.subject.lowercased().contains($0) }) { return ("UPDATE", c(0x2453B8, 0x93C5FD)) }
+        if m.isUnread && m.date > Date().addingTimeInterval(-86_400) { return ("NEW", c(0x17744A, 0x6EE7B7)) }
+        return nil
     }
 }

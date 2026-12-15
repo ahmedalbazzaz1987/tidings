@@ -10,39 +10,84 @@ struct DetailContainer: View {
 
     var body: some View {
         let selected = store.selectedMessages
-        Group {
-            if selected.count == 1, let m = selected.first {
-                MessageReaderView(summary: m)
-                    .id(m.id)
-            } else if selected.count > 1 {
-                MultiSelectionView(list: selected)
-            } else {
-                VStack(spacing: 14) {
-                    if prefs.artStyle != .classic {
-                        BannerArt(style: prefs.artStyle, theme: prefs.theme)
-                            .frame(width: 260, height: 120)
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
-                            .padding(.bottom, 6)
-                    } else {
-                    ZStack {
-                        Circle().fill(prefs.theme.softGradient).frame(width: 110, height: 110)
-                        Image(systemName: "envelope.open.fill")
-                            .font(.system(size: 44, weight: .medium))
-                            .foregroundStyle(prefs.theme.gradient)
+        VStack(spacing: 0) {
+            ReaderToolbar(list: selected)
+            Group {
+                if selected.count == 1, let m = selected.first {
+                    MessageReaderView(summary: m)
+                        .id(m.id)
+                } else if selected.count > 1 {
+                    MultiSelectionView(list: selected)
+                } else {
+                    VStack(spacing: 14) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .fill(prefs.theme.softGradient)
+                                .frame(width: 96, height: 96)
+                            Image(systemName: "envelope.open")
+                                .font(.system(size: 38, weight: .light))
+                                .foregroundStyle(prefs.theme.gradient)
+                        }
+                        Text("No Message Selected")
+                            .font(.title3.weight(.semibold))
+                        Text(store.totalInboxUnread > 0 ? "\(store.totalInboxUnread) UNREAD IN YOUR INBOXES" : "YOU’RE ALL CAUGHT UP")
+                            .font(DS.mono(10.5))
+                            .foregroundStyle(.secondary)
                     }
-                    }
-                    Text("No Message Selected")
-                        .font(.title3.weight(.semibold))
-                    Text(store.totalInboxUnread > 0 ? "\(store.totalInboxUnread) unread in your inboxes" : "You’re all caught up")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .clearsToolbar()
-        .background(ZStack { Color(nsColor: .windowBackgroundColor); prefs.theme.softGradient.opacity(0.5) })
+    }
+}
+
+/// Breadcrumb and message actions at the top of the reader panel.
+private struct ReaderToolbar: View {
+    @EnvironmentObject var store: MailStore
+    let list: [MessageSummary]
+
+    private var crumb: String {
+        guard let m = list.first else { return store.selectionTitle }
+        if list.count > 1 { return "\(store.selectionTitle)  ›  \(list.count) selected" }
+        let folder = store.folders[m.accountID]?.first(where: { $0.path == m.folderPath })?.displayName ?? m.folderPath
+        return "\(folder)  ›  \(m.from.displayName)"
+    }
+
+    var body: some View {
+        let none = list.isEmpty
+        HStack(spacing: 2) {
+            Text(crumb.uppercased())
+                .font(DS.mono(10.5))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 10)
+            Group {
+                ToolButton(symbol: "archivebox", help: "Archive (⌃⌘A)") { store.archive(list) }
+                ToolButton(symbol: "trash", help: "Delete (⌘⌫)") { store.delete(list) }
+                ToolButton(symbol: list.contains(where: \.isUnread) ? "envelope.open" : "envelope.badge",
+                           help: "Mark as Read / Unread (⇧⌘U)") { store.toggleRead(list) }
+                ToolButton(symbol: !none && list.allSatisfy(\.isFlagged) ? "star.fill" : "star",
+                           help: "Star (⇧⌘L)", active: !none && list.allSatisfy(\.isFlagged)) { store.toggleFlag(list) }
+                Menu { SnoozeItems(list: list) } label: { Image(systemName: "clock").font(.system(size: 13, weight: .medium)) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 30, height: 30)
+                    .help("Snooze / Remind Me")
+                Menu {
+                    MoveItems(list: list)
+                    Divider()
+                    Button("Move to Junk") { store.markJunk(list) }
+                } label: { Image(systemName: "folder").font(.system(size: 13, weight: .medium)) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 30, height: 30)
+                    .help("Move to Folder")
+            }
+            .disabled(none)
+            .opacity(none ? 0.4 : 1)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .frame(height: 50)
+        .background(WindowDragArea())
     }
 }
 
@@ -101,18 +146,8 @@ struct MessageReaderView: View {
 
     var body: some View {
         let theme = prefs.theme
-        let art = prefs.artStyle
         VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                if art != .classic {
-                    BannerArt(style: art, theme: theme)
-                        .frame(height: 160)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
-                }
-                header(theme)
-                    .padding(.top, art != .classic ? 80 : 0)
-            }
+            header(theme)
             if let report, !report.isClean, !warningDismissed {
                 SecurityBanner(report: report,
                                onSafe: { withAnimation { warningDismissed = true } },
@@ -132,7 +167,7 @@ struct MessageReaderView: View {
                                                   blockTrackers: prefs.blockTrackers, dark: colorScheme == .dark),
                             suspiciousHosts: report?.suspiciousHosts ?? [])
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DS.border(colorScheme)))
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
             } else if let error {
@@ -153,12 +188,6 @@ struct MessageReaderView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .background(
-            ZStack {
-                Color(nsColor: .windowBackgroundColor)
-                theme.softGradient.opacity(0.5)
-            }
-        )
         .task(id: summary.id) { await load() }
     }
 
@@ -167,6 +196,7 @@ struct MessageReaderView: View {
         do {
             let content = try await store.loadContent(summary)
             parsed = content
+            store.noteOpened(summary)
             let analysis = PhishingShield.analyze(content)
             report = analysis
             store.updateRisk(summary, risk: analysis.level?.rawValue ?? 0)
@@ -196,7 +226,7 @@ struct MessageReaderView: View {
                 }
             }
             HStack(alignment: .center, spacing: 12) {
-                Avatar(address: summary.from, size: 44)
+                Monogram(address: summary.from, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(summary.from.displayName)
                         .font(.system(size: 14, weight: .semibold))
@@ -251,13 +281,9 @@ struct MessageReaderView: View {
                 actionRow(theme, compact: true)
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
-                .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
-        )
-        .padding(14)
+        .card(radius: 16, padding: 18)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder

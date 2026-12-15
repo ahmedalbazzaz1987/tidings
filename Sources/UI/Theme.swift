@@ -4,7 +4,7 @@ import SwiftUI
 /// selection, the unread marker, primary buttons and the welcome screen.
 enum AppTheme: String, CaseIterable, Identifiable {
     case aurora, sunset, ocean, forest, berry, graphite
-    case indigo, lagoon, amber, cobalt, coral, crimson
+    case indigo, lagoon, amber, cobalt, coral, crimson, ember
     var id: String { rawValue }
 
     var title: String {
@@ -21,6 +21,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
         case .cobalt: return "Cobalt"
         case .coral: return "Coral"
         case .crimson: return "Crimson"
+        case .ember: return "Ember"
         }
     }
 
@@ -38,6 +39,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
         case .cobalt:   return [Color(hex: 0x1F4E8C), Color(hex: 0x2563EB), Color(hex: 0x93C5FD)]
         case .coral:    return [Color(hex: 0x9A3F22), Color(hex: 0xC2573A), Color(hex: 0xE9967A)]
         case .crimson:  return [Color(hex: 0xB91C1C), Color(hex: 0xE63946), Color(hex: 0xF2B134)]
+        case .ember:    return [Color(hex: 0xEA580C), Color(hex: 0xF97316), Color(hex: 0xFDBA74)]
         }
     }
 
@@ -86,36 +88,54 @@ struct IconTile: View {
     }
 }
 
-/// Primary pill button filled with the theme gradient.
+/// Primary button: dark ink in Light mode, the accent colour in Dark mode.
 struct GradientButtonStyle: ButtonStyle {
     var theme: AppTheme
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .lineLimit(1)
-            .fixedSize()
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(theme.gradient))
-            .shadow(color: theme.colors[0].opacity(0.35), radius: configuration.isPressed ? 2 : 6, y: configuration.isPressed ? 1 : 3)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        PrimaryButtonBody(configuration: configuration)
+    }
+
+    private struct PrimaryButtonBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.colorScheme) private var scheme
+        var body: some View {
+            configuration.label
+                .lineLimit(1)
+                .fixedSize()
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 15)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(DS.primary(scheme)))
+                .opacity(configuration.isPressed ? 0.85 : 1)
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
     }
 }
 
-/// Secondary pill button: soft tinted background.
+/// Secondary button: a light glass chip.
 struct PillButtonStyle: ButtonStyle {
     var theme: AppTheme
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .lineLimit(1)
-            .fixedSize()
-            .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(theme.accent)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(theme.accent.opacity(configuration.isPressed ? 0.22 : 0.12)))
+        SecondaryButtonBody(configuration: configuration)
+    }
+
+    private struct SecondaryButtonBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.colorScheme) private var scheme
+        var body: some View {
+            configuration.label
+                .lineLimit(1)
+                .fixedSize()
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(configuration.isPressed ? DS.selected(scheme) : DS.card(scheme)))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DS.cardEdge(scheme)))
+        }
     }
 }
 

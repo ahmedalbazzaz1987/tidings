@@ -235,6 +235,8 @@ final class Updater: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", script]
+        // Hand the saved passwords to the new version so it doesn't ask for the login password.
+        Keychain.prepareHandoff()
         try p.run()
         NSApp.terminate(nil)
     }

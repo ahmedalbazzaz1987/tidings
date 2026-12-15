@@ -17,6 +17,7 @@ struct AddAccountView: View {
     @ViewState private var error: String? = nil
     @ViewState private var clientID = ""
     @ViewState private var clientSecret = ""
+    @ViewState private var hasSavedPasswords = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,6 +30,9 @@ struct AddAccountView: View {
         .frame(width: 560)
         .frame(minHeight: 460)
         .onExitCommand { dismiss() }
+        .onAppear {
+            hasSavedPasswords = !Keychain.orphanedPasswords(keeping: Set(store.accounts.map(\.id))).isEmpty
+        }
     }
 
     // MARK: Step 1
@@ -38,9 +42,7 @@ struct AddAccountView: View {
             HStack {
                 Text("Add an Account").font(.title2.weight(.semibold))
                 Spacer()
-                if !store.accounts.isEmpty {
-                    Button("Cancel") { dismiss() }
-                }
+                Button("Cancel") { dismiss() }
             }
             Text("Choose your email provider.").foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -95,6 +97,13 @@ struct AddAccountView: View {
                         SecureField(p == .custom ? "Password" : "App password", text: $password)
                         Text(p.appPasswordHelp).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        if hasSavedPasswords && p != .custom {
+                            Label("An app password you used before is still saved on this Mac. Leave this empty to try it.",
+                                  systemImage: "key")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     if p == .gmail {
                         Toggle("Sign in with Google instead (advanced)", isOn: $useGoogleOAuth)
@@ -149,7 +158,7 @@ struct AddAccountView: View {
     }
 
     private func canSubmit(_ p: MailProvider) -> Bool {
-        !working && MailAddress.isValidEmail(email) && (isOAuth(p) || !password.isEmpty)
+        !working && MailAddress.isValidEmail(email) && (isOAuth(p) || !password.isEmpty || hasSavedPasswords)
     }
 
     private func isOAuth(_ p: MailProvider) -> Bool { p == .outlook || (p == .gmail && useGoogleOAuth) }
@@ -198,14 +207,36 @@ struct AddAccountView: View {
             } else {
                 // App passwords are often shown with spaces (Google) — they are not part of the password.
                 let pw = (p == .gmail || p == .yahoo || p == .icloud) ? AddAccountView.cleanAppPassword(password) : password
-                try await AccountSession.verify(account: account, auth: .password(user: account.username, password: pw))
-                Keychain.setString(pw, for: Keychain.passwordKey(account.id))
+                var used = pw
+                do {
+                    if pw.isEmpty { throw MailError.authenticationFailed("") }
+                    try await AccountSession.verify(account: account, auth: .password(user: account.username, password: pw))
+                } catch MailError.authenticationFailed(let server) {
+                    // The provider may no longer offer new app passwords; an earlier one saved on this Mac may still work.
+                    guard let saved = await AddAccountView.trySavedPasswords(for: account) else {
+                        throw MailError.authenticationFailed(server)
+                    }
+                    used = saved
+                    store.toast = "Signed in with the app password saved earlier on this Mac"
+                }
+                Keychain.setString(used, for: Keychain.passwordKey(account.id))
             }
             store.addAccount(account)
             dismiss()
         } catch {
             self.error = friendly(error, provider: p)
         }
+    }
+
+    /// Tries app passwords left over from accounts removed earlier. Returns the one that works.
+    static func trySavedPasswords(for account: Account) async -> String? {
+        let keep = await MainActor.run { Set(MailStore.shared.accounts.map(\.id)) }
+        for pw in Keychain.orphanedPasswords(keeping: keep).prefix(6) {
+            if (try? await AccountSession.verify(account: account, auth: .password(user: account.username, password: pw))) != nil {
+                return pw
+            }
+        }
+        return nil
     }
 
     /// App passwords are shown in groups ("abcd efgh ijkl mnop"); copying them can bring

@@ -4,89 +4,146 @@ import AppKit
 struct MainView: View {
     @EnvironmentObject var store: MailStore
     @EnvironmentObject var prefs: Preferences
-    @ViewState private var columns: NavigationSplitViewVisibility = .all
+    @AppStorage("sidebarVisible") private var sidebarVisible = true
+    @AppStorage("listWidth") private var listWidth: Double = 380
 
     var body: some View {
-        Group {
+        ZStack {
+            BackdropView(id: prefs.backdrop, theme: prefs.theme)
+                .ignoresSafeArea()
             if store.accounts.isEmpty {
                 WelcomeView()
             } else {
-                NavigationSplitView(columnVisibility: $columns) {
-                    SidebarView()
-                        .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
-                } content: {
-                    Group {
-                        if store.selection == .bills { BillsView() } else { MessageListView() }
-                    }
-                        .navigationSplitViewColumnWidth(min: 320, ideal: 390, max: 560)
-                } detail: {
-                    DetailContainer()
-                }
-                .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search mail")
-                .onSubmit(of: .search) { store.searchOnServer() }
-                // One toolbar for the whole window. It never changes shape when the
-                // selection changes, which keeps the message list's scroll area stable.
-                .toolbar { toolbarItems }
+                workspace
+            }
+            if store.showPalette {
+                CommandPalette()
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
         }
         .tint(prefs.theme.accent)
         .onChange(of: prefs.appearance) { _ in prefs.applyAppearance() }
         .sheet(isPresented: $store.showAddAccount) { AddAccountView() }
         .overlay(alignment: .bottom) { ToastView() }
+        .background(WindowReader { MainView.configure($0) }.frame(width: 0, height: 0))
+    }
+
+    private var workspace: some View {
+        HStack(spacing: DS.gap) {
+            RailView()
+                .padding(.top, 30)   // room for the window buttons above the bar
+            GeometryReader { g in
+                content(width: g.size.width)
+                    .frame(width: g.size.width, height: g.size.height)
+            }
+        }
+        .padding(DS.gap)
+        .ignoresSafeArea()
+    }
+
+    /// Fixed sizes used to fit the columns into the window.
+    private enum Col {
+        static let mailboxes: CGFloat = 236
+        static let listMin: CGFloat = 300
+        static let readerMin: CGFloat = 340
+    }
+
+    @ViewBuilder
+    private func content(width: CGFloat) -> some View {
+        switch store.selection {
+        case .today:
+            TodayView(width: width)
+        case .calendar:
+            CalendarView()
+        default:
+            // Hide the mailboxes column when the window is too narrow for all three columns.
+            let roomForMailboxes = width >= Col.mailboxes + DS.gap + Col.listMin + DS.gap + Col.readerMin
+            let mailboxes = showsMailboxes && roomForMailboxes
+            let rest = width - (mailboxes ? Col.mailboxes + DS.gap : 0) - DS.gap
+            let list = max(Col.listMin, min(CGFloat(listWidth), rest - Col.readerMin))
+            HStack(spacing: 0) {
+                if mailboxes {
+                    SidebarView()
+                        .panel()
+                        .frame(width: Col.mailboxes)
+                        .padding(.trailing, DS.gap)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                Group {
+                    if store.selection == .bills { BillsView() } else { MessageListView() }
+                }
+                .panel()
+                .frame(width: list)
+                ResizeHandle(width: $listWidth, range: 300...620)
+                DetailContainer()
+                    .panel()
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var showsMailboxes: Bool {
+        switch store.selection {
+        case .today, .calendar: return false
+        default: return sidebarVisible
+        }
+    }
+
+    /// Transparent title bar with the window buttons sitting inside the first panel.
+    static func configure(_ w: NSWindow) {
+        guard w.identifier?.rawValue.hasPrefix("main") ?? true else { return }
+        if w.toolbar?.identifier == "tidings.main" { w.toolbar = nil }
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.titlebarSeparatorStyle = .none
+        w.styleMask.insert(.fullSizeContentView)
+        w.isMovableByWindowBackground = false
+        w.backgroundColor = .clear
+        TrafficLights.reset(w)
     }
 }
 
-extension MainView {
-    @ToolbarContentBuilder
-    var toolbarItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            let sel = store.selectedMessages
-            let none = sel.isEmpty
-
-            Button { ComposeWindow.open(.new) } label: { Label("New Message", systemImage: "square.and.pencil") }
-                .help("New Message (⌘N)")
-
-            Button { store.refreshAll() } label: { Label("Get Mail", systemImage: "arrow.clockwise") }
-                .help("Get New Mail (⇧⌘N)")
-
-            Button { store.archive(sel) } label: { Label("Archive", systemImage: "archivebox") }
-                .help("Archive (⌃⌘A)")
-                .disabled(none)
-
-            Button { store.delete(sel) } label: { Label("Delete", systemImage: "trash") }
-                .help("Delete (⌫)")
-                .disabled(none)
-
-            Button { store.toggleRead(sel) } label: {
-                Label("Read/Unread", systemImage: sel.contains(where: \.isUnread) ? "envelope.open" : "envelope.badge")
-            }
-            .help("Mark as Read / Unread (⇧⌘U)")
-            .disabled(none)
-
-            Button { store.toggleFlag(sel) } label: {
-                Label("Star", systemImage: !none && sel.allSatisfy(\.isFlagged) ? "star.fill" : "star")
-            }
-            .help("Star (⇧⌘L)")
-            .disabled(none)
-
-            Menu {
-                SnoozeItems(list: sel)
-            } label: {
-                Label("Snooze", systemImage: "clock")
-            }
-            .help("Snooze / Remind Me")
-            .disabled(none)
-
-            Menu {
-                MoveItems(list: sel)
-                Divider()
-                Button("Move to Junk") { store.markJunk(sel) }
-            } label: {
-                Label("Move", systemImage: "folder")
-            }
-            .help("Move to Folder")
-            .disabled(none)
+/// Keeps the window buttons in their standard place (an earlier build moved them,
+/// which changed the title bar height and made the layout overflow).
+enum TrafficLights {
+    static func reset(_ w: NSWindow) {
+        guard let close = w.standardWindowButton(.closeButton),
+              let container = close.superview?.superview else { return }
+        let standard: CGFloat = 28
+        if container.frame.height > standard + 0.5 {
+            var f = container.frame
+            f.size.height = standard
+            f.origin.y = w.frame.height - standard
+            container.frame = f
         }
+    }
+}
+
+/// The draggable gap between the message list and the reader.
+struct ResizeHandle: View {
+    @Binding var width: Double
+    let range: ClosedRange<Double>
+    @ViewState private var start: Double? = nil
+    @ViewState private var hover = false
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.clear)
+            .frame(width: DS.gap)
+            .overlay(Capsule().fill(Color.primary.opacity(hover ? 0.25 : 0)).frame(width: 3, height: 44))
+            .contentShape(Rectangle())
+            .onHover { h in
+                hover = h
+                if h { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { v in
+                        if start == nil { start = width }
+                        width = min(range.upperBound, max(range.lowerBound, (start ?? width) + Double(v.translation.width)))
+                    }
+                    .onEnded { _ in start = nil }
+            )
     }
 }
 
@@ -174,7 +231,9 @@ struct WelcomeView: View {
             .padding(.horizontal, 30)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .panel()
+        .padding(DS.gap)
+        .ignoresSafeArea()
     }
 
     struct Feature: View {

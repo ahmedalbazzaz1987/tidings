@@ -15,6 +15,10 @@ struct TidingsApp: App {
     private let updater = Updater.shared
     private let radar = BillRadar.shared
 
+    init() {
+        Preferences.shared.migrateDesign()
+    }
+
     var body: some Scene {
         WindowGroup("Tidings", id: "main") {
             MainView()
@@ -22,9 +26,8 @@ struct TidingsApp: App {
                 .environmentObject(prefs)
                 .environmentObject(updater)
                 .environmentObject(radar)
-                .frame(minWidth: 980, minHeight: 600)
+                .frame(minWidth: 960, minHeight: 600)
         }
-        .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
             // No .keyboardShortcut here on purpose (see note above). Shortcuts are
             // handled by ShortcutMonitor in the app delegate; the menu titles show them.
@@ -33,6 +36,16 @@ struct TidingsApp: App {
             }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { Updater.shared.check(userInitiated: true) }
+            }
+            CommandMenu("Go") {
+                Button("Search & Commands    ⌘K") { Shortcuts.perform(.palette) }
+                Divider()
+                Button("Home    ⌘1") { Shortcuts.perform(.goToday) }
+                Button("Calendar    ⌘2") { Shortcuts.perform(.goCalendar) }
+                Button("All Inboxes    ⌘3") { Shortcuts.perform(.goInbox) }
+                Button("Bills") { MailStore.shared.selection = .bills }
+                Divider()
+                Button("Show / Hide Sidebar    ⌃⌘S") { Shortcuts.perform(.toggleSidebar) }
             }
             CommandMenu("Message") {
                 Button("Reply    ⌘R") { Shortcuts.perform(.reply) }
@@ -84,7 +97,8 @@ struct MainWindowCommands: Commands {
 /// .keyboardShortcut (which crashed on macOS 27 when menus were rebuilt).
 @MainActor
 enum Shortcuts {
-    enum Action { case newMessage, reply, replyAll, forward, archive, delete, toggleRead, toggleStar, junk, getMail, send }
+    enum Action { case newMessage, reply, replyAll, forward, archive, delete, toggleRead, toggleStar, junk, getMail, send,
+                  palette, goToday, goCalendar, goInbox, toggleSidebar }
 
     static func perform(_ action: Action) {
         let store = MailStore.shared
@@ -101,6 +115,15 @@ enum Shortcuts {
         case .junk: store.markJunk(sel)
         case .getMail: store.refreshAll()
         case .send: ComposeWindow.sendFromKeyWindow()
+        case .palette: withAnimation(.easeOut(duration: 0.15)) { store.showPalette.toggle() }
+        case .goToday: store.selection = .today
+        case .goCalendar: store.selection = .calendar
+        case .goInbox: store.selection = .allInboxes
+        case .toggleSidebar:
+            let d = UserDefaults.standard
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+                d.set(!(d.object(forKey: "sidebarVisible") as? Bool ?? true), forKey: "sidebarVisible")
+            }
         }
     }
 
@@ -138,6 +161,10 @@ enum Shortcuts {
         if mods == cmd {
             if key == "n" { return .newMessage }
             if key == "r" { return .reply }
+            if key == "k" { return .palette }
+            if key == "1" { return .goToday }
+            if key == "2" { return .goCalendar }
+            if key == "3" { return .goInbox }
         } else if mods == cmdShift {
             switch key {
             case "r": return .replyAll
@@ -150,6 +177,8 @@ enum Shortcuts {
             }
         } else if mods == cmdCtrl, key == "a" {
             return .archive
+        } else if mods == cmdCtrl, key == "s" {
+            return .toggleSidebar
         }
         // ⌘⌫ deletes messages, but not while typing (where it deletes a line).
         if mods == [.command], event.keyCode == 51, !editingText { return .delete }
